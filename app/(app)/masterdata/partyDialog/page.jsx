@@ -46,9 +46,12 @@ export function PartyDialog({
   saving = false,
 }) {
   const isEdit = mode === 'edit';
+  const safeProducts = Array.isArray(products) ? products : [];
   const [rules, setRules] = useState([]);
   const [newRule, setNewRule] = useState({ productId: '', priceRupees: '' });
   const [ruleError, setRuleError] = useState('');
+
+  const safeRules = Array.isArray(rules) ? rules : [];
 
   const form = useForm({
     resolver: zodResolver(schema),
@@ -85,8 +88,9 @@ export function PartyDialog({
         isActive: party?.isActive ?? true,
       });
 
+      const initialRules = Array.isArray(party?.pricingRules) ? party.pricingRules : [];
       setRules(
-        (party?.pricingRules || []).map((r) => ({
+        initialRules.map((r) => ({
           productId: r.productId,
           priceRupees: formatRupees(r.pricePaise),
         }))
@@ -108,20 +112,22 @@ export function PartyDialog({
       setRuleError('Enter a valid price (₹0 or higher).');
       return;
     }
-    if (rules.some((r) => r.productId === newRule.productId)) {
+    if (safeRules.some((r) => r.productId === newRule.productId)) {
       setRuleError('Pricing override already added for this product.');
       return;
     }
 
     setRules((prev) => [
-      ...prev,
+      ...(Array.isArray(prev) ? prev : []),
       { productId: newRule.productId, priceRupees: price.toFixed(2) },
     ]);
     setNewRule({ productId: '', priceRupees: '' });
   };
 
   const removeRule = (productId) => {
-    setRules((prev) => prev.filter((item) => item.productId !== productId));
+    setRules((prev) =>
+      (Array.isArray(prev) ? prev : []).filter((item) => item.productId !== productId)
+    );
   };
 
   const handleSubmit = form.handleSubmit(async (v) => {
@@ -137,7 +143,7 @@ export function PartyDialog({
         state: v.state || '',
         pincode: v.pincode || '',
       },
-      pricingRules: rules.map((r) => ({
+      pricingRules: safeRules.map((r) => ({
         productId: r.productId,
         pricePaise: Math.round(Number(r.priceRupees) * 100),
       })),
@@ -145,16 +151,18 @@ export function PartyDialog({
       creditDays: v.creditDays || 0,
       isActive: v.isActive,
     };
-    await onSubmit(payload);
+    if (typeof onSubmit === 'function') {
+      await onSubmit(payload);
+    }
   });
 
   const productLabel = (id) => {
-    const p = products.find((item) => item.id === id);
+    const p = safeProducts.find((item) => item.id === id);
     return p ? `${p.name} (${p.sku})` : id;
   };
 
-  const availableProducts = products.filter(
-    (p) => !rules.some((r) => r.productId === p.id)
+  const availableProducts = safeProducts.filter(
+    (p) => !safeRules.some((r) => r.productId === p.id)
   );
 
   return (
@@ -265,13 +273,13 @@ export function PartyDialog({
           <div className="space-y-1.5">
             <Label>Pricing Overrides</Label>
             <div className="rounded-md border p-3 space-y-2.5 bg-muted/20">
-              {rules.length === 0 && (
+              {safeRules.length === 0 && (
                 <p className="text-xs text-muted-foreground">
                   No overrides added. Base product price will apply.
                 </p>
               )}
 
-              {rules.map((r) => (
+              {safeRules.map((r) => (
                 <div
                   key={r.productId}
                   className="flex items-center justify-between gap-2 text-sm rounded bg-background px-2.5 py-1.5 border"

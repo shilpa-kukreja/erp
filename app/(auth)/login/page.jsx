@@ -25,11 +25,20 @@ export default function LoginPage() {
 
   const form = useForm({ resolver: zodResolver(schema), defaultValues: { email: '', password: '' } });
 
-  const onSubmit = async (values) => {
+   const onSubmit = async (values) => {
     setServerError('');
     try {
-      await login(values);
-      router.replace(from);
+      const res = await login(values);
+      
+      // 👇 ADD THIS ROLE-BASED REDIRECT 👇
+      if (res.user.role === 'store') {
+        router.replace('/stock');
+      } else if (res.user.role === 'dispatch') {
+        router.replace('/orders/packing');
+      } else {
+        router.replace(from);
+      }
+      
     } catch (err) {
       setServerError(err.message || 'Login failed');
     }

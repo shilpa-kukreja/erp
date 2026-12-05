@@ -4,13 +4,16 @@
   "private": true,
   "type": "module",
   "scripts": {
-  "dev": "nodemon src/server.js",
-  "start": "node src/server.js",
-  "seed": "node scripts/seed-sample-data.js",
-  "seed:clear": "node scripts/seed-sample-data.js --clear"
-},
+    "dev": "nodemon src/server.js",
+    "start": "node src/server.js",
+    "seed": "node scripts/seed-sample-data.js",
+    "seed:clear": "node scripts/seed-sample-data.js --clear"
+  },
   "dependencies": {
+    "@whiskeysockets/baileys": "^7.0.0-rc14",
+    "axios": "^1.21.0",
     "bcryptjs": "^2.4.3",
+    "bwip-js": "^4.11.4",
     "cookie-parser": "^1.4.6",
     "cors": "^2.8.5",
     "dotenv": "^16.4.5",
@@ -20,6 +23,16 @@
     "jsonwebtoken": "^9.0.2",
     "mongoose": "^8.6.0",
     "morgan": "^1.10.0",
+    "multer": "^2.5.0",
+    "node-cron": "^4.6.0",
+    "nodemailer": "^10.2.1",
+    "openai": "^7.45.1",
+    "pdfkit": "^0.20.2",
+    "pino": "^10.4.0",
+    "qrcode": "^1.5.4",
+    "qrcode-terminal": "^0.12.0",
+    "socket.io": "^4.8.4",
+    "xlsx": "^0.18.5",
     "zod": "^3.23.8"
   },
   "devDependencies": {

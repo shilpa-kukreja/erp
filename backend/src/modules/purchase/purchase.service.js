@@ -146,6 +146,31 @@ export async function confirmPurchase(id, userId) {
 
       // Stock IN for every item
       for (const item of bill.items) {
+        
+        // 👇 WEIGHTED AVERAGE COSTING LOGIC 👇
+        const totalPhysical = await StockBalance.aggregate([
+            { $match: { productId: item.productId } },
+            { $group: { _id: null, total: { $sum: '$physicalQty' } } }
+        ]).session(session);
+        
+        const currentQty = totalPhysical[0]?.total || 0;
+        const product = await Product.findById(item.productId).session(session);
+        const currentCost = product.costPerUnitPaise || 0;
+        const currentValue = currentQty * currentCost;
+
+        const newQty = item.qty;
+        const newCost = item.ratePaise;
+        const newValue = newQty * newCost;
+
+        const totalQty = currentQty + newQty;
+        const totalValue = currentValue + newValue;
+
+        if (totalQty > 0) {
+            product.costPerUnitPaise = Math.round(totalValue / totalQty);
+            await product.save({ session });
+        }
+        // 👆 END COSTING LOGIC 👆
+
         const updated = await StockBalance.findOneAndUpdate(
           { productId: item.productId, godownId: bill.godownId },
           { $inc: { physicalQty: item.qty }, $setOnInsert: { reservedQty: 0 } },

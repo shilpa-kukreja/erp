@@ -9,6 +9,8 @@ const materialUsedSchema = new mongoose.Schema({
   productId: { type: mongoose.Schema.Types.ObjectId, ref: 'Product', required: true },
   qtyRequired: { type: Number, required: true, min: 0 },  // BOM-derived
   qtyUsed: { type: Number, required: true, min: 0 },      // actual (editable at complete)
+   costPerUnitPaise: { type: Number, default: 0 }, // 👈 NEW
+  totalCostPaise: { type: Number, default: 0 },   // 👈 NEW
 }, { _id: false });
 
 const productionBatchSchema = new mongoose.Schema({
@@ -26,6 +28,8 @@ const productionBatchSchema = new mongoose.Schema({
   status: { type: String, enum: ['draft', 'completed', 'cancelled'], default: 'draft' },
   completedAt: { type: Date, default: null },
   createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+   totalMaterialCostPaise: { type: Number, default: 0 }, // 👈 NEW
+  finishedGoodCostPerUnitPaise: { type: Number, default: 0 }, // 👈 NEW
 }, { timestamps: true, strict: true, versionKey: false });
 
 productionBatchSchema.index({ productId: 1, status: 1 });

@@ -81,7 +81,6 @@ export async function listBoms(q) {
   if (q.isActive !== undefined) filter.isActive = q.isActive === 'true';
   if (q.search) {
     const rx = new RegExp(escapeRegex(q.search), 'i');
-    // We'll filter via populated product after fetch — for simplicity just apply to productId via subquery
     const products = await Product.find({ $or: [{ name: rx }, { sku: rx }] }).select('_id').lean();
     filter.productId = { $in: products.map((p) => p._id) };
   }
@@ -138,7 +137,11 @@ const batchPub = (b) => ({
     unitSymbol: m.productId?.unit?.symbol || null,
     qtyRequired: m.qtyRequired,
     qtyUsed: m.qtyUsed,
+    costPerUnitPaise: m.costPerUnitPaise || 0, // 👈 NEW
+    totalCostPaise: m.totalCostPaise || 0,     // 👈 NEW
   })),
+  totalMaterialCostPaise: b.totalMaterialCostPaise || 0,           // 👈 NEW
+  finishedGoodCostPerUnitPaise: b.finishedGoodCostPerUnitPaise || 0, // 👈 NEW
   producedQty: b.producedQty,
   wastageQty: b.wastageQty,
   mfgDate: b.mfgDate,
@@ -162,14 +165,13 @@ export async function createBatch(body, userId) {
   const bom = await BOM.findOne({ productId: body.productId, isActive: true }).lean();
   if (!bom) throw httpError(400, 'No active BOM found for this product. Create a BOM first.');
 
-  // Compute materials from BOM (scaled to plannedQty)
   const bomSnapshot = bom.items.map((i) => ({
     productId: i.productId,
     qtyPerUnit: i.qty / bom.outputQty,
   }));
 
   const materialsUsed = bomSnapshot.map((s) => {
-    const req = Math.round(s.qtyPerUnit * body.plannedQty * 1e6) / 1e6; // 6dp precision
+    const req = Math.round(s.qtyPerUnit * body.plannedQty * 1e6) / 1e6;
     return { productId: s.productId, qtyRequired: req, qtyUsed: req };
   });
 
@@ -240,49 +242,66 @@ export async function completeBatch(id, body, userId) {
       if (!batch) throw httpError(404, 'Batch not found');
       if (batch.status !== 'draft') throw httpError(409, `Batch is already ${batch.status}`);
 
-      // Apply material overrides
       const overrides = new Map((body.materialsOverride || []).map((o) => [o.productId, o.qtyUsed]));
-      const finalMaterials = batch.materialsUsed.map((m) => ({
-        productId: m.productId,
-        qtyRequired: m.qtyRequired,
-        qtyUsed: overrides.has(m.productId.toString()) ? overrides.get(m.productId.toString()) : m.qtyUsed,
-      }));
-
-      // Validate output qty reasonable
+      
       const producedQty = Number(body.producedQty) || 0;
       const wastageQty = Number(body.wastageQty) || 0;
       if (producedQty <= 0) throw httpError(400, 'producedQty must be > 0');
 
-      // 1) Deduct raw materials — ATOMIC per item
-      for (const mat of finalMaterials) {
-        if (mat.qtyUsed <= 0) continue;
-        const updated = await StockBalance.findOneAndUpdate(
-          { productId: mat.productId, godownId: batch.godownId },
-          { $inc: { physicalQty: -mat.qtyUsed } },
-          { new: true, session }
-        );
-        if (!updated || updated.physicalQty < 0) {
-          throw httpError(400, `Insufficient stock for material ${mat.productId}. Need ${mat.qtyUsed}, have ${updated?.physicalQty || 0}.`);
-        }
-        if (updated.physicalQty < updated.reservedQty) {
-          throw httpError(400, `Material ${mat.productId} would drop below reserved qty. Adjust reservations first.`);
+      let totalMaterialCostPaise = 0;
+      const finalMaterials = [];
+
+      // 1) Prepare materials and calculate total cost
+      for (const m of batch.materialsUsed) {
+        const qtyUsed = overrides.has(m.productId.toString()) ? overrides.get(m.productId.toString()) : m.qtyUsed;
+        
+        // Fetch the raw material's current cost
+        const matProduct = await Product.findById(m.productId).session(session).lean();
+        const costPerUnit = matProduct?.costPerUnitPaise || 0;
+        const totalCost = Math.round(qtyUsed * costPerUnit);
+        
+        if (qtyUsed > 0) {
+          totalMaterialCostPaise += totalCost;
         }
 
-        await StockLedger.create([{
-          productId: mat.productId,
-          godownId: batch.godownId,
-          qtyChange: -mat.qtyUsed,
-          qtyBefore: updated.physicalQty + mat.qtyUsed,
-          qtyAfter: updated.physicalQty,
-          reason: 'production-out',
-          refType: 'production',
-          refId: batch._id,
-          note: `Batch ${batch.batchNo}`,
-          userId,
-        }], { session });
+        finalMaterials.push({
+          productId: m.productId,
+          qtyRequired: m.qtyRequired,
+          qtyUsed: qtyUsed,
+          costPerUnitPaise: costPerUnit,
+          totalCostPaise: totalCost
+        });
+
+        // Deduct from stock
+        if (qtyUsed > 0) {
+          const updated = await StockBalance.findOneAndUpdate(
+            { productId: m.productId, godownId: batch.godownId },
+            { $inc: { physicalQty: -qtyUsed } },
+            { new: true, session }
+          );
+          if (!updated || updated.physicalQty < 0) {
+            throw httpError(400, `Insufficient stock for material ${matProduct?.name}. Need ${qtyUsed}, have ${updated?.physicalQty || 0}.`);
+          }
+          if (updated.physicalQty < updated.reservedQty) {
+            throw httpError(400, `Material ${matProduct?.name} would drop below reserved qty. Adjust reservations first.`);
+          }
+
+          await StockLedger.create([{
+            productId: m.productId,
+            godownId: batch.godownId,
+            qtyChange: -qtyUsed,
+            qtyBefore: updated.physicalQty + qtyUsed,
+            qtyAfter: updated.physicalQty,
+            reason: 'production-out',
+            refType: 'production',
+            refId: batch._id,
+            note: `Batch ${batch.batchNo}`,
+            userId,
+          }], { session });
+        }
       }
 
-      // 2) Add finished goods — ATOMIC
+      // 2) Add finished goods to Stock
       const outUpdated = await StockBalance.findOneAndUpdate(
         { productId: batch.productId, godownId: batch.godownId },
         { $inc: { physicalQty: producedQty }, $setOnInsert: { reservedQty: 0 } },
@@ -301,10 +320,34 @@ export async function completeBatch(id, body, userId) {
         userId,
       }], { session });
 
-      // 3) Update batch
+      // 3) Update finished product's Weighted Average Cost
+      const newCostPerUnit = Math.round(totalMaterialCostPaise / producedQty);
+
+      const totalPhysicalOut = await StockBalance.aggregate([
+          { $match: { productId: batch.productId } },
+          { $group: { _id: null, total: { $sum: '$physicalQty' } } }
+      ]).session(session);
+      
+      const currentOutQty = (totalPhysicalOut[0]?.total || 0) - producedQty; // Stock before this batch
+      const outProduct = await Product.findById(batch.productId).session(session);
+      const currentOutCost = outProduct.costPerUnitPaise || 0;
+      const currentOutValue = currentOutQty * currentOutCost;
+
+      const newOutValue = producedQty * newCostPerUnit;
+      const totalOutQty = currentOutQty + producedQty;
+      const totalOutValue = currentOutValue + newOutValue;
+
+      if (totalOutQty > 0) {
+          outProduct.costPerUnitPaise = Math.round(totalOutValue / totalOutQty);
+          await outProduct.save({ session });
+      }
+
+      // 4) Save Batch
       batch.materialsUsed = finalMaterials;
       batch.producedQty = producedQty;
       batch.wastageQty = wastageQty;
+      batch.totalMaterialCostPaise = totalMaterialCostPaise;
+      batch.finishedGoodCostPerUnitPaise = newCostPerUnit;
       batch.status = 'completed';
       batch.completedAt = new Date();
       await batch.save({ session });

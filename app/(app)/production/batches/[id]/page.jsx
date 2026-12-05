@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { ArrowLeft, CheckCircle2, XCircle } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, XCircle, Calculator } from 'lucide-react';
 import { productionApi } from '@/lib/api';
 import { useAuth } from '@/app/components/providers/AuthProvider';
 import { useToast } from '@/app/components/providers/ToastProvider';
@@ -11,6 +11,8 @@ import { Button } from '@/app/components/ui/button';
 import { Badge } from '@/app/components/ui/badge';
 import { ConfirmDialog } from '@/app/components/ui/alert-dialog';
 import { CompleteBatchDialog } from '@/app/components/production/CompleteBatchDialog';
+
+const rupees = (p) => `₹${(p / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 
 export default function BatchDetailPage() {
   const { id } = useParams();
@@ -50,8 +52,8 @@ export default function BatchDetailPage() {
     onError: (e) => toast(e.message || 'Cancel failed', 'error'),
   });
 
-  if (q.isLoading) return <div className="text-muted-foreground">Loading…</div>;
-  if (!batch) return <div className="text-destructive">Batch not found</div>;
+  if (q.isLoading) return <div className="text-muted-foreground p-8">Loading…</div>;
+  if (!batch) return <div className="text-destructive p-8">Batch not found</div>;
 
   return (
     <div className="space-y-6">
@@ -108,24 +110,58 @@ export default function BatchDetailPage() {
         </div>
       </div>
 
+      {/* 👇 NEW COSTING BREAKDOWN UI 👇 */}
+      {batch.status === 'completed' && (
+        <div className="rounded-xl border border-indigo-100 bg-indigo-50/30 p-6 space-y-4 shadow-sm">
+          <div className="flex items-center gap-2 text-indigo-900 font-bold text-lg border-b border-indigo-100 pb-2">
+            <Calculator className="h-5 w-5" /> Costing Breakdown
+          </div>
+          
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-sm">
+            <div className="bg-white p-3 rounded-lg border shadow-sm">
+              <div className="text-zinc-500 text-xs uppercase">Total Material Cost</div>
+              <div className="font-bold text-lg text-indigo-600">{rupees(batch.totalMaterialCostPaise)}</div>
+            </div>
+            <div className="bg-white p-3 rounded-lg border shadow-sm">
+              <div className="text-zinc-500 text-xs uppercase">Produced Qty</div>
+              <div className="font-bold text-lg">{batch.producedQty} {batch.productUnitSymbol}</div>
+            </div>
+            <div className="bg-emerald-50 p-3 rounded-lg border border-emerald-200 shadow-sm">
+              <div className="text-emerald-600 text-xs uppercase font-semibold">Final Cost Per Unit</div>
+              <div className="font-bold text-lg text-emerald-700">{rupees(batch.finishedGoodCostPerUnitPaise)}</div>
+            </div>
+          </div>
+
+          <div className="text-xs text-zinc-500 italic mt-2">
+            Math: {rupees(batch.totalMaterialCostPaise)} (Total Material) ÷ {batch.producedQty} (Produced) = {rupees(batch.finishedGoodCostPerUnitPaise)} / unit
+          </div>
+        </div>
+      )}
+
       <div className="rounded-lg border bg-white overflow-x-auto">
-        <div className="border-b px-4 py-3"><h2 className="font-medium">Materials</h2></div>
+        <div className="border-b px-4 py-3"><h2 className="font-medium">Materials Used</h2></div>
         <table className="w-full text-sm">
           <thead className="border-b bg-muted/40 text-left">
             <tr>
               <th className="px-4 py-3 font-medium">Material</th>
               <th className="px-4 py-3 font-medium">SKU</th>
-              <th className="px-4 py-3 font-medium text-right">Required</th>
-              <th className="px-4 py-3 font-medium text-right">Used</th>
+              <th className="px-4 py-3 font-medium text-right">Qty Used</th>
+              <th className="px-4 py-3 font-medium text-right">Cost/Unit</th>
+              <th className="px-4 py-3 font-medium text-right">Total Cost</th>
             </tr>
           </thead>
           <tbody>
             {batch.materialsUsed.map((m, i) => (
-              <tr key={i} className="border-b last:border-0">
+              <tr key={i} className="border-b last:border-0 hover:bg-zinc-50/50">
                 <td className="px-4 py-3">{m.productName}</td>
                 <td className="px-4 py-3 font-mono text-xs">{m.productSku}</td>
-                <td className="px-4 py-3 text-right text-muted-foreground">{Number(m.qtyRequired).toFixed(3)} {m.unitSymbol || ''}</td>
-                <td className="px-4 py-3 text-right font-medium">{Number(m.qtyUsed).toFixed(3)} {m.unitSymbol || ''}</td>
+                <td className="px-4 py-3 text-right">{Number(m.qtyUsed).toFixed(3)} {m.unitSymbol || ''}</td>
+                <td className="px-4 py-3 text-right text-zinc-500">
+                  {batch.status === 'completed' ? rupees(m.costPerUnitPaise) : '—'}
+                </td>
+                <td className="px-4 py-3 text-right font-medium text-indigo-600">
+                  {batch.status === 'completed' ? rupees(m.totalCostPaise) : '—'}
+                </td>
               </tr>
             ))}
           </tbody>

@@ -119,13 +119,15 @@ export function ProductDialog({ open, onOpenChange, mode, product, units, onSubm
               </Select>
             </div>
             <div className="space-y-2">
-              <Label>Price (₹)</Label>
+              <Label>Selling Price (₹)</Label>
               <Input type="number" step="0.01" min={0} {...form.register('priceRupees')} />
               {form.formState.errors.priceRupees && <p className="text-xs text-destructive">{form.formState.errors.priceRupees.message}</p>}
             </div>
             <div className="space-y-2">
               <Label>Cost (₹)</Label>
-              <Input type="number" step="0.01" min={0} {...form.register('costRupees')} />
+              {/* 👇 DISABLED MANUAL COST INPUT 👇 */}
+              <Input type="number" step="0.01" min={0} {...form.register('costRupees')} disabled className="bg-zinc-100" />
+              <p className="text-[10px] text-muted-foreground">Auto-calculated from Purchases & Production</p>
             </div>
           </div>
           <div className="grid grid-cols-2 gap-3">
